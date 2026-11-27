@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Tactile Precision Darkroom Range Sliders */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].studio-slider:focus {
+  outline: none;
+}
+
+input[type="range"].studio-slider::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 2px;
+  border-radius: 9999px;
+  background: #D6D5CE;
+}
+
+.dark input[type="range"].studio-slider::-webkit-slider-runnable-track {
+  background: #31312D;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  background: #141413;
+  border: 2px solid #F6F5F2;
+  margin-top: -6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+}
+
+.dark input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: #F2F2EE;
+  border: 2px solid #141413;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+input[type="range"].studio-slider:hover::-webkit-slider-thumb,
+input[type="range"].studio-slider:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.15);
+  background: #D44424;
+}
+
+.dark input[type="range"].studio-slider:hover::-webkit-slider-thumb,
+.dark input[type="range"].studio-slider:focus-visible::-webkit-slider-thumb {
+  background: #E55635;
+}
+
+input[type="range"].studio-slider::-moz-range-track {
+  width: 100%;
+  height: 2px;
+  border-radius: 9999px;
+  background: #D6D5CE;
+}
+
+.dark input[type="range"].studio-slider::-moz-range-track {
+  background: #31312D;
+}
+
+input[type="range"].studio-slider::-moz-range-thumb {
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  background: #141413;
+  border: 2px solid #F6F5F2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+}
+
+.dark input[type="range"].studio-slider::-moz-range-thumb {
+  background: #F2F2EE;
+  border: 2px solid #141413;
+}
+
+/* Subtle checkerboard for transparent background preview */
+.transparency-grid {
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 122, 0.14) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 128, 122, 0.14) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 128, 122, 0.14) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 122, 0.14) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+}
+
+/* Subtle custom scrollbars for studio panels */
+.studio-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(130, 130, 124, 0.28);
+  border-radius: 9999px;
+}
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(130, 130, 124, 0.48);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

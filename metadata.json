@@ -1,0 +1,6 @@
+{
+  "name": "Masuk Sude",
+  "description": "Aplikasi web privat dan offline bernama Masuk Sude (berasal dari bahasa Batak: 'Semuanya Masuk') untuk mengadaptasi foto ke berbagai rasio aspek tanpa letterbox atau garis hitam menggunakan latar belakang blur kanvas cerdas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
