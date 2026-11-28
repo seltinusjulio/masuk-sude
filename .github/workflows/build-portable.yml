@@ -1,0 +1,105 @@
+name: Build Windows Portabel (Artifact)
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.release-please-manifest.json'
+      - 'release-please-config.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-portable-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Node dependencies
+        shell: pwsh
+        run: |
+          if (Test-Path package-lock.json) {
+            npm ci
+          } else {
+            npm install --no-audit --no-fund
+          }
+
+      - name: Run typecheck, static lint, and tests
+        run: npm run check
+
+      - name: Generate Windows icons
+        run: npx tauri icon public/pwa-512x512.png
+
+      - name: Build production portable executable (no installer)
+        env:
+          VITE_TAURI_BUILD: 'true'
+        run: npx tauri build --no-bundle
+
+      - name: Prepare portable folder for ZIP artifact
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $ver = $pkg.version
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $exeSource = "src-tauri/target/release/masuk-sude.exe"
+
+          if (-not (Test-Path $exeSource)) {
+            throw "Executable portabel tidak ditemukan di $exeSource"
+          }
+
+          New-Item -ItemType Directory -Force -Path "portable-dist" | Out-Null
+          Copy-Item $exeSource "portable-dist/Masuk-Sude.exe"
+
+          if (Test-Path "CHANGELOG.md") {
+            Copy-Item "CHANGELOG.md" "portable-dist/CHANGELOG.md"
+          }
+
+          $readmeLines = @(
+            "Masuk Sude v$ver ($shortSha) — Build Portabel Windows (Offline Murni)",
+            "======================================================================",
+            "",
+            "Cara Menjalankan:",
+            "1. Ekstrak berkas ZIP ini ke folder mana saja.",
+            "2. Klik dua kali Masuk-Sude.exe — langsung berjalan tanpa installer dan tanpa internet.",
+            "3. Jika muncul peringatan Windows SmartScreen pada pembukaan pertama,",
+            '   klik "More info" lalu pilih "Run anyway".'
+          )
+          $readmeLines -join "`r`n" | Set-Content -Path "portable-dist/README-PORTABLE.txt" -Encoding utf8NoBOM
+
+          $hash = (Get-FileHash -Algorithm SHA256 "portable-dist/Masuk-Sude.exe").Hash.ToLower()
+          "$hash  Masuk-Sude.exe" | Set-Content -Path "portable-dist/SHA256SUMS.txt" -Encoding utf8NoBOM
+
+          Get-ChildItem "portable-dist"
+
+      - name: Upload portable Windows ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Masuk-Sude-windows-x64-portable
+          path: portable-dist/
+          retention-days: 30
+          compression-level: 6
+          if-no-files-found: error

@@ -10,4 +10,5 @@ coverage/
 src-tauri/target/
 src-tauri/gen/
 release-assets/
+portable-dist/
 release-notes.md

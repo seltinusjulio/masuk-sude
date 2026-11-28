@@ -1,29 +1,55 @@
-name: Release Windows Portable (Tauri)
+name: Release Otomatis & Windows Portabel
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.github/workflows/deploy-pages.yml'
+      - '.github/workflows/build-portable.yml'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v1.0.0 — leave blank to use package.json version)'
+        description: 'Tag versi manual (misal: v1.0.0 — kosongkan untuk memakai versi dari package.json)'
         required: false
         type: string
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release-windows:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Run release-please (PR versi, CHANGELOG, & tag rilis otomatis)
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build-windows-portable:
+    needs: release-please
+    if: ${{ always() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout release commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -54,11 +80,12 @@ jobs:
         id: meta
         shell: pwsh
         env:
+          RP_TAG: ${{ needs.release-please.outputs.tag_name }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $tag = $env:GITHUB_REF_NAME
+          if (-not [string]::IsNullOrWhiteSpace($env:RP_TAG)) {
+            $tag = $env:RP_TAG.Trim()
           } elseif (-not [string]::IsNullOrWhiteSpace($env:INPUT_VERSION)) {
             $raw = $env:INPUT_VERSION.Trim()
             $tag = if ($raw.StartsWith('v')) { $raw } else { "v$raw" }
@@ -67,20 +94,24 @@ jobs:
           }
           $ver = $tag.TrimStart('v')
 
-          # Sync version in tauri.conf.json & Cargo.toml so .exe metadata matches the release tag
+          # Pastikan metadata versi .exe sesuai tag rilis
           $tauriConfPath = "src-tauri/tauri.conf.json"
           $tauriConf = Get-Content $tauriConfPath -Raw | ConvertFrom-Json
-          $tauriConf.version = $ver
-          $tauriConf | ConvertTo-Json -Depth 10 | Set-Content -Path $tauriConfPath -Encoding utf8NoBOM
+          if ($tauriConf.version -ne $ver) {
+            $tauriConf.version = $ver
+            $tauriConf | ConvertTo-Json -Depth 10 | Set-Content -Path $tauriConfPath -Encoding utf8NoBOM
+          }
 
           $cargoPath = "src-tauri/Cargo.toml"
           $cargoRaw = Get-Content $cargoPath -Raw
           $cargoUpdated = [regex]::Replace($cargoRaw, '(\[package\][\s\S]*?\r?\nversion\s*=\s*")[^"]+(")', "`${1}$ver`${2}")
-          Set-Content -Path $cargoPath -Value $cargoUpdated -Encoding utf8NoBOM
+          if ($cargoUpdated -ne $cargoRaw) {
+            Set-Content -Path $cargoPath -Value $cargoUpdated -Encoding utf8NoBOM
+          }
 
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Preparing portable Windows release: $tag"
+          Write-Host "Membangun rilis Windows Portabel untuk: $tag"
 
       - name: Generate Windows icons
         run: npx tauri icon public/pwa-512x512.png
@@ -98,7 +129,7 @@ jobs:
           $tag = $env:RELEASE_TAG
           $exeSource = "src-tauri/target/release/masuk-sude.exe"
           if (-not (Test-Path $exeSource)) {
-            throw "Portable executable not found at $exeSource"
+            throw "Executable portabel tidak ditemukan di $exeSource"
           }
 
           New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
@@ -107,10 +138,10 @@ jobs:
           $exeName = "Masuk-Sude-$tag-windows-x64-portable.exe"
           $zipName = "Masuk-Sude-$tag-windows-x64-portable.zip"
 
-          # 1. Standalone portable executable
+          # 1. Executable portabel tunggal
           Copy-Item $exeSource "release-assets/$exeName"
 
-          # 2. Portable ZIP archive
+          # 2. Paket ZIP portabel
           Copy-Item $exeSource "portable-stage/Masuk-Sude.exe"
           if (Test-Path "CHANGELOG.md") {
             Copy-Item "CHANGELOG.md" "portable-stage/CHANGELOG.md"
@@ -133,7 +164,7 @@ jobs:
 
           Compress-Archive -Path "portable-stage/*" -DestinationPath "release-assets/$zipName" -Force
 
-          # 3. SHA-256 checksums
+          # 3. Checksum SHA-256
           $hashes = @()
           foreach ($file in @($exeName, $zipName)) {
             $h = (Get-FileHash -Algorithm SHA256 "release-assets/$file").Hash.ToLower()
@@ -149,19 +180,33 @@ jobs:
           name: masuk-sude-windows-portable-${{ steps.meta.outputs.tag }}
           path: release-assets/*
 
-      - name: Extract changelog release notes
+      - name: Prepare portable usage notes for Release
         shell: pwsh
         env:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
-        run: node scripts/release-notes.mjs $env:RELEASE_TAG --output release-notes.md
+          RP_CREATED: ${{ needs.release-please.outputs.release_created }}
+        run: |
+          if ($env:RP_CREATED -eq 'true') {
+            $guide = @(
+              "---",
+              "### Cara Menjalankan (Windows Portabel — Tanpa Instalasi)",
+              '1. Unduh berkas `Masuk-Sude-*-windows-x64-portable.exe` (langsung jalan) atau versi `.zip`.',
+              '2. Klik dua kali berkas `.exe` — tidak perlu instalasi, berjalan **100% offline** (memanfaatkan WebView2 bawaan Windows 10/11).',
+              '3. Jika Windows SmartScreen muncul pada pembukaan pertama, klik **More info → Run anyway**.',
+              '4. Cocokkan hash pada `SHA256SUMS.txt` untuk memverifikasi integritas berkas.'
+            )
+            $guide -join "`n" | Set-Content -Path "release-notes.md" -Encoding utf8NoBOM
+          } else {
+            node scripts/release-notes.mjs $env:RELEASE_TAG --output release-notes.md
+          }
 
-      - name: Publish GitHub Release
+      - name: Attach portable assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Masuk Sude ${{ steps.meta.outputs.tag }} (Windows Portable)"
+          name: "Masuk Sude ${{ steps.meta.outputs.tag }} (Windows Portabel)"
           body_path: release-notes.md
-          generate_release_notes: true
+          append_body: ${{ needs.release-please.outputs.release_created == 'true' }}
           files: |
             release-assets/*.exe
             release-assets/*.zip

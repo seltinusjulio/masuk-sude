@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "node",
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "pull-request-title-pattern": "chore(release): rilis v${version}",
+  "pull-request-header": ":rocket: Rilis otomatis Masuk Sude",
+  "changelog-path": "CHANGELOG.md",
+  "changelog-sections": [
+    { "type": "feat", "section": "Fitur Baru", "hidden": false },
+    { "type": "fix", "section": "Perbaikan", "hidden": false },
+    { "type": "perf", "section": "Peningkatan Performa", "hidden": false },
+    { "type": "revert", "section": "Pengembalian Perubahan", "hidden": false },
+    { "type": "docs", "section": "Dokumentasi", "hidden": true },
+    { "type": "style", "section": "Gaya Kode", "hidden": true },
+    { "type": "refactor", "section": "Refaktor", "hidden": true },
+    { "type": "test", "section": "Pengujian", "hidden": true },
+    { "type": "build", "section": "Build", "hidden": true },
+    { "type": "ci", "section": "CI/CD", "hidden": true },
+    { "type": "chore", "section": "Pemeliharaan", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "package-name": "masuk-sude",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "src-tauri/tauri.conf.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "src-tauri/Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    }
+  }
+}
