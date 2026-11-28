@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Download, X, Smartphone } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isTauri } from '../utils/platform';
 
 interface PWAInstallButtonProps {
   t?: {
@@ -29,7 +30,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ t }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showIOSGuide]);
 
-  if (isInstalled) {
+  if (isTauri() || isInstalled) {
     return null;
   }
 

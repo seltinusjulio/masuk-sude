@@ -9,8 +9,8 @@ import {
   renderImageToCanvas,
   calculateTargetDimensions,
   canvasToBlob,
-  downloadBlob,
 } from './utils/canvasRenderer';
+import { saveBlobToDevice } from './utils/platform';
 import { Header } from './components/Header';
 import { ImageUploader } from './components/ImageUploader';
 import { BatchGallery } from './components/BatchGallery';
@@ -287,8 +287,10 @@ export default function App() {
       const ratioName = settings.aspectRatioId.replace(':', '-');
       const filename = `${baseName}_masuk_sude_${ratioName}.${ext}`;
 
-      downloadBlob(blob, filename);
-      showToast(t.downloadSingleSuccess(filename));
+      const result = await saveBlobToDevice(blob, filename);
+      if (result === 'saved') {
+        showToast(t.downloadSingleSuccess(filename));
+      }
     } catch (err) {
       console.error('Ekspor gagal:', err);
       showToast(t.downloadError, 'error');
@@ -333,8 +335,10 @@ export default function App() {
       setExportProgressText(t.compressingZip);
       const zipBlob = await zip.generateAsync({ type: 'blob' });
 
-      downloadBlob(zipBlob, `masuk_sude_batch_${ratioName}.zip`);
-      showToast(t.downloadBatchSuccess(images.length));
+      const result = await saveBlobToDevice(zipBlob, `masuk_sude_batch_${ratioName}.zip`);
+      if (result === 'saved') {
+        showToast(t.downloadBatchSuccess(images.length));
+      }
     } catch (err) {
       console.error('Batch ekspor gagal:', err);
       showToast(t.zipError, 'error');

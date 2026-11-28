@@ -1,0 +1,168 @@
+name: Release Windows Portable (Tauri)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v1.0.0 — leave blank to use package.json version)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Node dependencies
+        shell: pwsh
+        run: |
+          if (Test-Path package-lock.json) {
+            npm ci
+          } else {
+            npm install --no-audit --no-fund
+          }
+
+      - name: Run typecheck, static lint, and tests
+        run: npm run check
+
+      - name: Resolve release tag & sync desktop version
+        id: meta
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:INPUT_VERSION)) {
+            $raw = $env:INPUT_VERSION.Trim()
+            $tag = if ($raw.StartsWith('v')) { $raw } else { "v$raw" }
+          } else {
+            $tag = "v$($pkg.version)"
+          }
+          $ver = $tag.TrimStart('v')
+
+          # Sync version in tauri.conf.json & Cargo.toml so .exe metadata matches the release tag
+          $tauriConfPath = "src-tauri/tauri.conf.json"
+          $tauriConf = Get-Content $tauriConfPath -Raw | ConvertFrom-Json
+          $tauriConf.version = $ver
+          $tauriConf | ConvertTo-Json -Depth 10 | Set-Content -Path $tauriConfPath -Encoding utf8NoBOM
+
+          $cargoPath = "src-tauri/Cargo.toml"
+          $cargoRaw = Get-Content $cargoPath -Raw
+          $cargoUpdated = [regex]::Replace($cargoRaw, '(\[package\][\s\S]*?\r?\nversion\s*=\s*")[^"]+(")', "`${1}$ver`${2}")
+          Set-Content -Path $cargoPath -Value $cargoUpdated -Encoding utf8NoBOM
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Preparing portable Windows release: $tag"
+
+      - name: Generate Windows icons
+        run: npx tauri icon public/pwa-512x512.png
+
+      - name: Build portable Windows executable (no installer)
+        env:
+          VITE_TAURI_BUILD: 'true'
+        run: npx tauri build --no-bundle
+
+      - name: Package portable EXE, ZIP, and SHA256SUMS
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $exeSource = "src-tauri/target/release/masuk-sude.exe"
+          if (-not (Test-Path $exeSource)) {
+            throw "Portable executable not found at $exeSource"
+          }
+
+          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+          New-Item -ItemType Directory -Force -Path "portable-stage" | Out-Null
+
+          $exeName = "Masuk-Sude-$tag-windows-x64-portable.exe"
+          $zipName = "Masuk-Sude-$tag-windows-x64-portable.zip"
+
+          # 1. Standalone portable executable
+          Copy-Item $exeSource "release-assets/$exeName"
+
+          # 2. Portable ZIP archive
+          Copy-Item $exeSource "portable-stage/Masuk-Sude.exe"
+          if (Test-Path "CHANGELOG.md") {
+            Copy-Item "CHANGELOG.md" "portable-stage/CHANGELOG.md"
+          }
+
+          $readmeLines = @(
+            "Masuk Sude ($tag) — Edisi Windows Portabel (Offline Murni)",
+            "==========================================================",
+            "",
+            "Cara Menjalankan:",
+            "1. Ekstrak folder ini (atau langsung klik dua kali Masuk-Sude.exe).",
+            "2. Tidak perlu proses instalasi dan tidak membutuhkan koneksi internet.",
+            "3. Semua pemrosesan foto berjalan 100% lokal di perangkat Anda.",
+            "",
+            "Catatan Windows SmartScreen:",
+            'Jika muncul peringatan "Windows protected your PC" pada pembukaan pertama,',
+            'klik "More info" lalu pilih "Run anyway".'
+          )
+          $readmeLines -join "`r`n" | Set-Content -Path "portable-stage/README-PORTABLE.txt" -Encoding utf8NoBOM
+
+          Compress-Archive -Path "portable-stage/*" -DestinationPath "release-assets/$zipName" -Force
+
+          # 3. SHA-256 checksums
+          $hashes = @()
+          foreach ($file in @($exeName, $zipName)) {
+            $h = (Get-FileHash -Algorithm SHA256 "release-assets/$file").Hash.ToLower()
+            $hashes += "$h  $file"
+          }
+          $hashes -join "`n" | Set-Content -Path "release-assets/SHA256SUMS.txt" -Encoding utf8NoBOM
+
+          Get-ChildItem "release-assets"
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: masuk-sude-windows-portable-${{ steps.meta.outputs.tag }}
+          path: release-assets/*
+
+      - name: Extract changelog release notes
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: node scripts/release-notes.mjs $env:RELEASE_TAG --output release-notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Masuk Sude ${{ steps.meta.outputs.tag }} (Windows Portable)"
+          body_path: release-notes.md
+          generate_release_notes: true
+          files: |
+            release-assets/*.exe
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt

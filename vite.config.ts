@@ -11,55 +11,69 @@ function normalizeBasePath(rawBase?: string): string {
 }
 
 export default defineConfig(() => {
-  const base = normalizeBasePath(process.env.VITE_BASE_PATH);
+  const isTauriBuild = Boolean(
+    process.env.TAURI_ENV_PLATFORM || process.env.VITE_TAURI_BUILD === 'true'
+  );
+  const base = isTauriBuild ? '/' : normalizeBasePath(process.env.VITE_BASE_PATH);
 
   return {
     base,
+    clearScreen: false,
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
-        manifest: {
-          id: base,
-          name: 'Masuk Sude - Foto Pas Rasio',
-          short_name: 'Masuk Sude',
-          description: 'Adaptasi foto ke berbagai rasio aspek tanpa letterbox atau garis hitam dengan latar belakang blur cerdas.',
-          theme_color: '#0e0e0d',
-          background_color: '#0e0e0d',
-          display: 'standalone',
-          start_url: base,
-          scope: base,
-          icons: [
-            {
-              src: `${base}pwa-192x192.png`,
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: `${base}pwa-512x512.png`,
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: `${base}pwa-maskable-512x512.png`,
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
-        workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,jpg,jpeg,webp}'],
-        },
-        devOptions: {
-          enabled: true,
-          type: 'module',
-        },
-      }),
+      ...(!isTauriBuild
+        ? [
+            VitePWA({
+              registerType: 'autoUpdate',
+              includeAssets: [
+                'icon.svg',
+                'apple-touch-icon.png',
+                'pwa-192x192.png',
+                'pwa-512x512.png',
+              ],
+              manifest: {
+                id: base,
+                name: 'Masuk Sude - Foto Pas Rasio',
+                short_name: 'Masuk Sude',
+                description:
+                  'Adaptasi foto ke berbagai rasio aspek tanpa letterbox atau garis hitam dengan latar belakang blur cerdas.',
+                theme_color: '#0e0e0d',
+                background_color: '#0e0e0d',
+                display: 'standalone',
+                start_url: base,
+                scope: base,
+                icons: [
+                  {
+                    src: `${base}pwa-192x192.png`,
+                    sizes: '192x192',
+                    type: 'image/png',
+                    purpose: 'any',
+                  },
+                  {
+                    src: `${base}pwa-512x512.png`,
+                    sizes: '512x512',
+                    type: 'image/png',
+                    purpose: 'any',
+                  },
+                  {
+                    src: `${base}pwa-maskable-512x512.png`,
+                    sizes: '512x512',
+                    type: 'image/png',
+                    purpose: 'maskable',
+                  },
+                ],
+              },
+              workbox: {
+                globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,jpg,jpeg,webp}'],
+              },
+              devOptions: {
+                enabled: true,
+                type: 'module',
+              },
+            }),
+          ]
+        : []),
     ],
     resolve: {
       alias: {
