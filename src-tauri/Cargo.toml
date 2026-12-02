@@ -1,6 +1,6 @@
 [package]
 name = "masuk-sude"
-version = "1.0.0"
+version = "1.1.0"
 description = "Masuk Sude — Bingkai Foto Presisi Tanpa Letterbox (Offline Desktop Portable)"
 authors = ["Masuk Sude"]
 edition = "2021"

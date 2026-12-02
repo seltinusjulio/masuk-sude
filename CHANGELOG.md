@@ -4,6 +4,15 @@ Semua perubahan penting pada proyek **Masuk Sude** dicatat di berkas ini.
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan penomoran versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.1.0](https://github.com/seltinusjulio/masuk-sude/compare/v1.0.0...v1.1.0) (2026-12-02)
+
+
+### Fitur Baru
+
+* add side-by-side layout support ([a4752d9](https://github.com/seltinusjulio/masuk-sude/commit/a4752d9b645f6d96ecec9fdaa0171ec977ee516d))
+* initialize project structure for Masuk Sude ([50f18bb](https://github.com/seltinusjulio/masuk-sude/commit/50f18bb24c46aa1d5c1e27443b2d115516fc2a27))
+* initialize Tauri for desktop support ([ae35562](https://github.com/seltinusjulio/masuk-sude/commit/ae35562e7390ced657f56a40cd8c5911868144ad))
+
 ## [Unreleased]
 
 ## [1.0.0] - 2026-11-28
