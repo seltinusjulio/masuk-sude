@@ -30,6 +30,8 @@ interface ConfirmDialogState {
 export default function App() {
   const [images, setImages] = useState<ImageItem[]>([]);
   const [activeImageId, setActiveImageId] = useState<string>('');
+  const [secondaryImageId, setSecondaryImageId] = useState<string>('');
+  const [activeSlot, setActiveSlot] = useState<'primary' | 'secondary'>('primary');
   const [showcaseRatio, setShowcaseRatio] = useState<ShowcaseRatio>('4:5');
   const [showcasePhotoKey, setShowcasePhotoKey] = useState<'coast' | 'toba' | 'coffee'>('coast');
   const [isOpeningSample, setIsOpeningSample] = useState(false);
@@ -53,6 +55,7 @@ export default function App() {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const fileInputHiddenRef = useRef<HTMLInputElement>(null);
+  const assignNextUploadToSecondaryRef = useRef<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
   const imagesRef = useRef<ImageItem[]>(images);
 
@@ -75,7 +78,14 @@ export default function App() {
     };
   }, []);
 
-  const activeImage = images.find((img) => img.id === activeImageId) || (images.length > 0 ? images[0] : null);
+  const activeImage =
+    images.find((img) => img.id === activeImageId) || (images.length > 0 ? images[0] : null);
+  const secondaryImage =
+    images.length < 2
+      ? null
+      : images.find((img) => img.id === secondaryImageId) ||
+        images.find((img) => img.id !== activeImage?.id) ||
+        null;
 
   const showToast = useCallback((message: string, type: 'success' | 'info' | 'error' = 'success') => {
     setToast({ message, type });
@@ -84,8 +94,30 @@ export default function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
-    }, 3200);
+    }, 3600);
   }, []);
+
+  useEffect(() => {
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      console.error('Unhandled promise rejection:', event.reason);
+      showToast(t.unexpectedAsyncError, 'error');
+    };
+
+    const handleWindowError = (event: ErrorEvent) => {
+      if (event.message && event.message.includes('ResizeObserver loop')) {
+        return;
+      }
+      console.error('Uncaught runtime error:', event.error || event.message);
+      showToast(t.unexpectedAsyncError, 'error');
+    };
+
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
+    window.addEventListener('error', handleWindowError);
+    return () => {
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+      window.removeEventListener('error', handleWindowError);
+    };
+  }, [showToast, t.unexpectedAsyncError]);
 
   const handleUndo = useCallback(() => {
     const res = handleUndoRaw();
@@ -111,8 +143,17 @@ export default function App() {
   const handleImagesAdded = useCallback((newImages: ImageItem[]) => {
     if (newImages.length === 0) return;
 
+    const assignToSecondary = assignNextUploadToSecondaryRef.current;
+    assignNextUploadToSecondaryRef.current = false;
+
     setImages((prev) => [...prev, ...newImages]);
     setActiveImageId((prev) => prev || newImages[0].id);
+
+    if (assignToSecondary) {
+      setSecondaryImageId(newImages[0].id);
+    } else if (newImages.length >= 2) {
+      setSecondaryImageId((prev) => prev || newImages[1].id);
+    }
 
     if (newImages.length === 1) {
       showToast(
@@ -137,27 +178,47 @@ export default function App() {
       const samples = await loadDefaultSampleImages();
       if (samples.length > 0) {
         const preferredIndex = showcasePhotoKey === 'toba' ? 0 : showcasePhotoKey === 'coast' ? 1 : 2;
+        const primary = samples[preferredIndex] || samples[0];
+        const secondary = samples.find((item) => item.id !== primary.id) || null;
         setImages(samples);
-        setActiveImageId(samples[preferredIndex]?.id || samples[0].id);
+        setActiveImageId(primary.id);
+        setSecondaryImageId(secondary ? secondary.id : '');
       } else {
-        showToast(
-          language === 'en' ? 'Failed to load sample photos.' : 'Gagal memuat foto contoh.',
-          'error'
-        );
+        showToast(t.sampleLoadFailed, 'error');
       }
     } catch (err) {
       console.error('Gagal memuat foto contoh:', err);
-      showToast(
-        language === 'en' ? 'Failed to load sample photos.' : 'Gagal memuat foto contoh.',
-        'error'
-      );
+      showToast(t.sampleLoadFailed, 'error');
     } finally {
       setIsOpeningSample(false);
     }
   };
 
   const handleSelectImage = (id: string) => {
+    if (settings.layoutMode === 'sideBySide' && activeSlot === 'secondary') {
+      setSecondaryImageId(id);
+    } else {
+      setActiveImageId(id);
+    }
+  };
+
+  const handleSelectPrimaryImage = (id: string) => {
     setActiveImageId(id);
+  };
+
+  const handleSelectSecondaryImage = (id: string) => {
+    setSecondaryImageId(id);
+  };
+
+  const handleSwapSideBySide = () => {
+    if (!activeImage || !secondaryImage) return;
+    setActiveImageId(secondaryImage.id);
+    setSecondaryImageId(activeImage.id);
+  };
+
+  const handleAddSecondPhoto = () => {
+    assignNextUploadToSecondaryRef.current = true;
+    fileInputHiddenRef.current?.click();
   };
 
   const handleRemoveImage = useCallback((id: string) => {
@@ -178,6 +239,12 @@ export default function App() {
         return next.length > 0 ? next[0].id : '';
       }
       return prevActive;
+    });
+    setSecondaryImageId((prevSecondary) => {
+      if (prevSecondary === id || !next.some((item) => item.id === prevSecondary)) {
+        return '';
+      }
+      return prevSecondary;
     });
   }, []);
 
@@ -248,6 +315,8 @@ export default function App() {
         });
         setImages([]);
         setActiveImageId('');
+        setSecondaryImageId('');
+        setActiveSlot('primary');
         showToast(t.canvasCleared, 'info');
       },
     });
@@ -261,31 +330,50 @@ export default function App() {
   const handleExportSingle = async () => {
     if (!activeImage || isExporting) return;
 
+    const isSideBySideExport = settings.layoutMode === 'sideBySide' && Boolean(secondaryImage);
+    let offscreenCanvas: HTMLCanvasElement | null = null;
+
     try {
       setIsExporting(true);
-      setExportProgressText(t.renderingPhoto(activeImage.name));
+      setExportProgressText(
+        t.renderingPhoto(
+          isSideBySideExport && secondaryImage
+            ? `${activeImage.name} + ${secondaryImage.name}`
+            : activeImage.name
+        )
+      );
 
       const targetDims = calculateTargetDimensions(
         activeImage.naturalWidth,
         activeImage.naturalHeight,
-        settings
+        settings,
+        isSideBySideExport && secondaryImage
+          ? { width: secondaryImage.naturalWidth, height: secondaryImage.naturalHeight }
+          : undefined
       );
 
-      const offscreenCanvas = document.createElement('canvas');
-      renderImageToCanvas(offscreenCanvas, activeImage.element, settings, targetDims);
+      offscreenCanvas = document.createElement('canvas');
+      renderImageToCanvas(
+        offscreenCanvas,
+        activeImage.element,
+        settings,
+        targetDims,
+        isSideBySideExport && secondaryImage ? secondaryImage.element : null
+      );
 
       const blob = await canvasToBlob(
         offscreenCanvas,
         settings.exportFormat,
         settings.exportQuality
       );
-      offscreenCanvas.width = 0;
-      offscreenCanvas.height = 0;
 
       const ext = settings.exportFormat === 'image/png' ? 'png' : settings.exportFormat === 'image/webp' ? 'webp' : 'jpg';
       const baseName = activeImage.name.replace(/\.[^/.]+$/, '');
       const ratioName = settings.aspectRatioId.replace(':', '-');
-      const filename = `${baseName}_masuk_sude_${ratioName}.${ext}`;
+      const filename =
+        isSideBySideExport && secondaryImage
+          ? `${baseName}_x_${secondaryImage.name.replace(/\.[^/.]+$/, '')}_masuk_sude_${ratioName}.${ext}`
+          : `${baseName}_masuk_sude_${ratioName}.${ext}`;
 
       const result = await saveBlobToDevice(blob, filename);
       if (result === 'saved') {
@@ -295,6 +383,10 @@ export default function App() {
       console.error('Ekspor gagal:', err);
       showToast(t.downloadError, 'error');
     } finally {
+      if (offscreenCanvas) {
+        offscreenCanvas.width = 0;
+        offscreenCanvas.height = 0;
+      }
       setIsExporting(false);
       setExportProgressText('');
     }
@@ -308,28 +400,50 @@ export default function App() {
       const zip = new JSZip();
       const ext = settings.exportFormat === 'image/png' ? 'png' : settings.exportFormat === 'image/webp' ? 'webp' : 'jpg';
       const ratioName = settings.aspectRatioId.replace(':', '-');
+      const batchSettings =
+        settings.layoutMode === 'sideBySide'
+          ? { ...settings, layoutMode: 'single' as const }
+          : settings;
+
+      let successCount = 0;
+      const failedNames: string[] = [];
 
       for (let i = 0; i < images.length; i++) {
         const item = images[i];
         setExportProgressText(t.renderingBatchProgress(i + 1, images.length, item.name));
 
-        const targetDims = calculateTargetDimensions(
-          item.naturalWidth,
-          item.naturalHeight,
-          settings
-        );
+        let canvas: HTMLCanvasElement | null = null;
+        try {
+          const targetDims = calculateTargetDimensions(
+            item.naturalWidth,
+            item.naturalHeight,
+            batchSettings
+          );
 
-        const canvas = document.createElement('canvas');
-        renderImageToCanvas(canvas, item.element, settings, targetDims);
+          canvas = document.createElement('canvas');
+          renderImageToCanvas(canvas, item.element, batchSettings, targetDims);
 
-        const blob = await canvasToBlob(canvas, settings.exportFormat, settings.exportQuality);
-        canvas.width = 0;
-        canvas.height = 0;
+          const blob = await canvasToBlob(canvas, batchSettings.exportFormat, batchSettings.exportQuality);
 
-        const baseName = item.name.replace(/\.[^/.]+$/, '');
-        const filename = `${String(i + 1).padStart(2, '0')}_${baseName}_${ratioName}.${ext}`;
+          const baseName = item.name.replace(/\.[^/.]+$/, '');
+          const filename = `${String(i + 1).padStart(2, '0')}_${baseName}_${ratioName}.${ext}`;
 
-        zip.file(filename, blob);
+          zip.file(filename, blob);
+          successCount += 1;
+        } catch (itemErr) {
+          console.error(`Gagal merender foto batch "${item.name}":`, itemErr);
+          failedNames.push(item.name);
+        } finally {
+          if (canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        }
+      }
+
+      if (successCount === 0) {
+        showToast(t.batchAllFailedError(failedNames), 'error');
+        return;
       }
 
       setExportProgressText(t.compressingZip);
@@ -337,7 +451,11 @@ export default function App() {
 
       const result = await saveBlobToDevice(zipBlob, `masuk_sude_batch_${ratioName}.zip`);
       if (result === 'saved') {
-        showToast(t.downloadBatchSuccess(images.length));
+        if (failedNames.length > 0) {
+          showToast(t.batchPartialError(successCount, failedNames), 'error');
+        } else {
+          showToast(t.downloadBatchSuccess(successCount));
+        }
       }
     } catch (err) {
       console.error('Batch ekspor gagal:', err);
@@ -349,6 +467,7 @@ export default function App() {
   };
 
   const handleAddMoreClick = () => {
+    assignNextUploadToSecondaryRef.current = false;
     fileInputHiddenRef.current?.click();
   };
 
@@ -356,10 +475,14 @@ export default function App() {
     if (e.target.files && e.target.files.length > 0) {
       const files = Array.from(e.target.files);
       const newItems: ImageItem[] = [];
+      let unsupportedCount = 0;
       let failedCount = 0;
 
       for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
+        if (!file.type.startsWith('image/')) {
+          unsupportedCount += 1;
+          continue;
+        }
         let previewUrl: string | null = null;
         try {
           previewUrl = URL.createObjectURL(file);
@@ -399,15 +522,19 @@ export default function App() {
         }
       }
 
+      const totalSkipped = unsupportedCount + failedCount;
       if (newItems.length > 0) {
         handleImagesAdded(newItems);
-      } else if (failedCount > 0) {
-        showToast(
-          language === 'en'
-            ? 'Selected image file could not be read.'
-            : 'Berkas gambar yang dipilih tidak dapat dibaca.',
-          'error'
-        );
+        if (totalSkipped > 0) {
+          showToast(t.partialFilesSkipped(totalSkipped), 'error');
+        }
+      } else {
+        assignNextUploadToSecondaryRef.current = false;
+        if (failedCount > 0) {
+          showToast(t.imageLoadFailedError, 'error');
+        } else if (unsupportedCount > 0) {
+          showToast(t.invalidFileTypeError, 'error');
+        }
       }
       if (fileInputHiddenRef.current) fileInputHiddenRef.current.value = '';
     }
@@ -470,7 +597,11 @@ export default function App() {
                   </p>
                 </div>
 
-                <ImageUploader onImagesAdded={handleImagesAdded} t={t} />
+                <ImageUploader
+                  onImagesAdded={handleImagesAdded}
+                  onError={(msg) => showToast(msg, 'error')}
+                  t={t}
+                />
               </div>
 
               {/* Right Column: Live Interactive Framing Proof Showcase */}
@@ -610,8 +741,11 @@ export default function App() {
               {activeImage && (
                 <PreviewCanvas
                   image={activeImage}
+                  secondaryImage={secondaryImage}
                   settings={settings}
                   onUpdateSettings={handleUpdateSettings}
+                  onSwapSideBySide={handleSwapSideBySide}
+                  onAddSecondPhoto={handleAddSecondPhoto}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
                   canUndo={canUndo}
@@ -623,6 +757,11 @@ export default function App() {
               <BatchGallery
                 images={images}
                 activeImageId={activeImage ? activeImage.id : ''}
+                secondaryImageId={secondaryImage ? secondaryImage.id : ''}
+                layoutMode={settings.layoutMode}
+                sideBySideDirection={settings.sideBySideDirection}
+                activeSlot={activeSlot}
+                onChangeActiveSlot={setActiveSlot}
                 onSelectImage={handleSelectImage}
                 onRemoveImage={handleRemoveImage}
                 onAddMore={handleAddMoreClick}
@@ -636,8 +775,14 @@ export default function App() {
               <ControlPanel
                 settings={settings}
                 activeImage={activeImage}
+                secondaryImage={secondaryImage}
+                images={images}
                 totalImagesCount={images.length}
                 onUpdateSettings={handleUpdateSettings}
+                onSelectPrimaryImage={handleSelectPrimaryImage}
+                onSelectSecondaryImage={handleSelectSecondaryImage}
+                onSwapSideBySide={handleSwapSideBySide}
+                onAddSecondPhoto={handleAddSecondPhoto}
                 onResetSettings={handleResetSettingsToDefault}
                 onUndo={handleUndo}
                 onRedo={handleRedo}

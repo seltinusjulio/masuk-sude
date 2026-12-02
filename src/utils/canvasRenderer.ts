@@ -12,7 +12,8 @@ export interface RenderDimensions {
 export function calculateTargetDimensions(
   naturalWidth: number,
   naturalHeight: number,
-  settings: EditorSettings
+  settings: EditorSettings,
+  secondaryDimensions?: RenderDimensions | null
 ): RenderDimensions {
   let targetRatio = 1;
 
@@ -73,13 +74,38 @@ export function calculateTargetDimensions(
     }
   }
 
-  // 'original' mode: preserve native pixel density of the ROTATED image
+  // 'original' mode: preserve native pixel density of the ROTATED image(s)
   const isRotated90 = Math.abs((settings.fgRotation || 0) % 180) === 90;
-  const effectiveNatW = isRotated90 ? naturalHeight : naturalWidth;
-  const effectiveNatH = isRotated90 ? naturalWidth : naturalHeight;
+  const effW1 = Math.max(1, (isRotated90 ? naturalHeight : naturalWidth) || 1080);
+  const effH1 = Math.max(1, (isRotated90 ? naturalWidth : naturalHeight) || 1080);
 
-  const safeNaturalWidth = Math.max(1, effectiveNatW || 1080);
-  const safeNaturalHeight = Math.max(1, effectiveNatH || 1080);
+  let safeNaturalWidth = effW1;
+  let safeNaturalHeight = effH1;
+
+  if (
+    settings.layoutMode === 'sideBySide' &&
+    secondaryDimensions &&
+    secondaryDimensions.width > 0 &&
+    secondaryDimensions.height > 0
+  ) {
+    const effW2 = Math.max(
+      1,
+      isRotated90 ? secondaryDimensions.height : secondaryDimensions.width
+    );
+    const effH2 = Math.max(
+      1,
+      isRotated90 ? secondaryDimensions.width : secondaryDimensions.height
+    );
+
+    if (settings.sideBySideDirection === 'vertical') {
+      safeNaturalWidth = Math.max(effW1, effW2);
+      safeNaturalHeight = effH1 + effH2;
+    } else {
+      safeNaturalWidth = effW1 + effW2;
+      safeNaturalHeight = Math.max(effH1, effH2);
+    }
+  }
+
   const sourceRatio = safeNaturalWidth / safeNaturalHeight;
   let targetWidth: number;
   let targetHeight: number;
@@ -143,19 +169,190 @@ function pathRoundedRect(
   }
 }
 
+interface DrawBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  drawW: number;
+  drawH: number;
+}
+
+function drawBlurredRegion(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  regionX: number,
+  regionY: number,
+  regionW: number,
+  regionH: number,
+  settings: EditorSettings,
+  effectiveBlur: number
+) {
+  const isRotated90 = Math.abs((settings.fgRotation || 0) % 180) === 90;
+  const rotatedW = isRotated90 ? img.naturalHeight : img.naturalWidth;
+  const rotatedH = isRotated90 ? img.naturalWidth : img.naturalHeight;
+
+  const coverScale =
+    Math.max(regionW / rotatedW, regionH / rotatedH) * (settings.bgZoom || 1.25);
+  const overscan = Math.max(effectiveBlur * 2.5, 40);
+  const bgW = img.naturalWidth * coverScale + overscan * 2;
+  const bgH = img.naturalHeight * coverScale + overscan * 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(regionX, regionY, regionW, regionH);
+  ctx.clip();
+
+  if (effectiveBlur > 0) {
+    ctx.filter = `blur(${effectiveBlur.toFixed(1)}px)`;
+  }
+
+  ctx.translate(regionX + regionW / 2, regionY + regionH / 2);
+  if (settings.fgRotation !== 0) {
+    ctx.rotate((settings.fgRotation * Math.PI) / 180);
+  }
+  if (settings.fgFlipH || settings.fgFlipV) {
+    ctx.scale(settings.fgFlipH ? -1 : 1, settings.fgFlipV ? -1 : 1);
+  }
+
+  ctx.drawImage(img, -bgW / 2, -bgH / 2, bgW, bgH);
+  ctx.restore();
+}
+
+function drawFramedPhotoBox(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  box: DrawBox,
+  settings: EditorSettings,
+  minDim: number,
+  cornerRadius: number
+) {
+  if (box.w <= 0 || box.h <= 0) return;
+
+  // Drop shadow behind photo frame
+  if (settings.fgShadow && settings.fgShadowOpacity > 0) {
+    ctx.save();
+    const shadowBlur = (settings.fgShadowBlur / 1000) * minDim * 1.5;
+    const shadowOffset = (settings.fgShadowBlur / 2000) * minDim;
+
+    ctx.shadowColor = `rgba(0, 0, 0, ${(settings.fgShadowOpacity / 100).toFixed(2)})`;
+    ctx.shadowBlur = Math.max(1, shadowBlur);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.max(2, shadowOffset);
+
+    pathRoundedRect(ctx, box.x, box.y, box.w, box.h, cornerRadius);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Clipped image inside rounded frame
+  ctx.save();
+  pathRoundedRect(ctx, box.x, box.y, box.w, box.h, cornerRadius);
+  ctx.clip();
+
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
+  if (settings.fgRotation !== 0) {
+    ctx.rotate((settings.fgRotation * Math.PI) / 180);
+  }
+  if (settings.fgFlipH || settings.fgFlipV) {
+    ctx.scale(settings.fgFlipH ? -1 : 1, settings.fgFlipV ? -1 : 1);
+  }
+
+  ctx.drawImage(img, -box.drawW / 2, -box.drawH / 2, box.drawW, box.drawH);
+  ctx.restore();
+
+  // Crisp border outline on top of clipped image
+  if (settings.fgBorder && settings.fgBorderWidth > 0) {
+    ctx.save();
+    const borderWidth = Math.max(1, (settings.fgBorderWidth / 1000) * minDim);
+    pathRoundedRect(ctx, box.x, box.y, box.w, box.h, cornerRadius);
+    ctx.lineWidth = borderWidth;
+    ctx.strokeStyle = settings.fgBorderColor || '#ffffff';
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function computeSlotBox(
+  img: HTMLImageElement,
+  slotX: number,
+  slotY: number,
+  slotW: number,
+  slotH: number,
+  settings: EditorSettings,
+  alignToSeam: 'end' | 'start',
+  isVertical: boolean
+): DrawBox {
+  const isRotated90 = Math.abs((settings.fgRotation || 0) % 180) === 90;
+  const rotatedW = isRotated90 ? img.naturalHeight : img.naturalWidth;
+  const rotatedH = isRotated90 ? img.naturalWidth : img.naturalHeight;
+
+  if (settings.fgFitMode === 'cover') {
+    const scale = Math.max(slotW / rotatedW, slotH / rotatedH);
+    return {
+      x: slotX,
+      y: slotY,
+      w: slotW,
+      h: slotH,
+      drawW: img.naturalWidth * scale,
+      drawH: img.naturalHeight * scale,
+    };
+  }
+
+  // 'fit' mode: keep entire photo uncropped and align toward the center seam
+  const scale = Math.min(slotW / rotatedW, slotH / rotatedH);
+  const boxW = rotatedW * scale;
+  const boxH = rotatedH * scale;
+
+  let x = slotX + (slotW - boxW) / 2;
+  let y = slotY + (slotH - boxH) / 2;
+
+  if (isVertical) {
+    y = alignToSeam === 'end' ? slotY + slotH - boxH : slotY;
+  } else {
+    x = alignToSeam === 'end' ? slotX + slotW - boxW : slotX;
+  }
+
+  return {
+    x,
+    y,
+    w: boxW,
+    h: boxH,
+    drawW: img.naturalWidth * scale,
+    drawH: img.naturalHeight * scale,
+  };
+}
+
 /**
- * Core Canvas 2D render pipeline
+ * Core Canvas 2D render pipeline (Single photo & Side-by-Side Diptych)
  */
 export function renderImageToCanvas(
   canvas: HTMLCanvasElement,
   img: HTMLImageElement,
   settings: EditorSettings,
-  targetDimensions?: RenderDimensions
+  targetDimensions?: RenderDimensions,
+  secondaryImg?: HTMLImageElement | null
 ): void {
   if (!canvas || !img || !img.naturalWidth || !img.naturalHeight) return;
 
+  const hasSecondary = Boolean(
+    settings.layoutMode === 'sideBySide' &&
+      secondaryImg &&
+      secondaryImg.naturalWidth > 0 &&
+      secondaryImg.naturalHeight > 0
+  );
+
   const { width: targetW, height: targetH } =
-    targetDimensions || calculateTargetDimensions(img.naturalWidth, img.naturalHeight, settings);
+    targetDimensions ||
+    calculateTargetDimensions(
+      img.naturalWidth,
+      img.naturalHeight,
+      settings,
+      hasSecondary && secondaryImg
+        ? { width: secondaryImg.naturalWidth, height: secondaryImg.naturalHeight }
+        : null
+    );
 
   if (canvas.width !== targetW || canvas.height !== targetH) {
     canvas.width = targetW;
@@ -170,44 +367,27 @@ export function renderImageToCanvas(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // Rotated dimensions of the image (applying rotation before fitting to aspect ratio)
-  const isRotated90 = Math.abs((settings.fgRotation || 0) % 180) === 90;
-  const rotatedWidth = isRotated90 ? img.naturalHeight : img.naturalWidth;
-  const rotatedHeight = isRotated90 ? img.naturalWidth : img.naturalHeight;
+  const splitRatio = Math.max(0.3, Math.min(0.7, (settings.sideBySideSplit || 50) / 100));
+  const isVerticalSplit = settings.sideBySideDirection === 'vertical';
 
   // 1. RENDER BACKGROUND
   if (settings.bgMode === 'blur') {
-    ctx.save();
-    
-    // Scale blur relative to canvas resolution (reference baseline: 1080px)
     const resScale = Math.max(targetW, targetH) / 1080;
     const effectiveBlur = Math.max(0, settings.blurIntensity * resScale);
-    
-    // Background covering scale with zoom factor based on rotated image dimensions
-    const coverScale =
-      Math.max(targetW / rotatedWidth, targetH / rotatedHeight) *
-      (settings.bgZoom || 1.25);
-    
-    // Overscan margin to prevent edge transparency fade from blur
-    const overscan = Math.max(effectiveBlur * 2.5, 40);
-    const bgW = img.naturalWidth * coverScale + overscan * 2;
-    const bgH = img.naturalHeight * coverScale + overscan * 2;
 
-    // Apply canvas blur filter
-    if (effectiveBlur > 0) {
-      ctx.filter = `blur(${effectiveBlur.toFixed(1)}px)`;
+    if (hasSecondary && secondaryImg) {
+      if (isVerticalSplit) {
+        const splitH = targetH * splitRatio;
+        drawBlurredRegion(ctx, img, 0, 0, targetW, splitH, settings, effectiveBlur);
+        drawBlurredRegion(ctx, secondaryImg, 0, splitH, targetW, targetH - splitH, settings, effectiveBlur);
+      } else {
+        const splitW = targetW * splitRatio;
+        drawBlurredRegion(ctx, img, 0, 0, splitW, targetH, settings, effectiveBlur);
+        drawBlurredRegion(ctx, secondaryImg, splitW, 0, targetW - splitW, targetH, settings, effectiveBlur);
+      }
+    } else {
+      drawBlurredRegion(ctx, img, 0, 0, targetW, targetH, settings, effectiveBlur);
     }
-
-    ctx.translate(targetW / 2, targetH / 2);
-    if (settings.fgRotation !== 0) {
-      ctx.rotate((settings.fgRotation * Math.PI) / 180);
-    }
-    if (settings.fgFlipH || settings.fgFlipV) {
-      ctx.scale(settings.fgFlipH ? -1 : 1, settings.fgFlipV ? -1 : 1);
-    }
-
-    ctx.drawImage(img, -bgW / 2, -bgH / 2, bgW, bgH);
-    ctx.restore();
 
     // Background darkness / dim overlay
     if (settings.bgDarkness > 0) {
@@ -243,31 +423,95 @@ export function renderImageToCanvas(
     // Keep transparent background (ideal for PNG stickers or overlays)
   }
 
-  // 2. RENDER FOREGROUND IMAGE (Masuk Sude: Centered & Fully Visible or Filled)
+  // 2. RENDER FOREGROUND (Side-by-Side Diptych OR Single Photo)
   ctx.save();
   ctx.filter = 'none';
 
-  // Base fit calculation: applied to ROTATED dimensions so rotated image fits aspect ratio
+  const minDim = Math.min(targetW, targetH);
+  const cornerRadius = (settings.fgBorderRadius / 1000) * minDim;
+  const centerX = targetW / 2 + (settings.fgOffsetX / 100) * targetW;
+  const centerY = targetH / 2 + (settings.fgOffsetY / 100) * targetH;
+
+  if (hasSecondary && secondaryImg) {
+    const scaleFactor = Math.max(0.1, (settings.fgScale || 92) / 100);
+    const frameW = targetW * scaleFactor;
+    const frameH = targetH * scaleFactor;
+    const frameLeft = centerX - frameW / 2;
+    const frameTop = centerY - frameH / 2;
+    const gapPx = Math.max(0, ((settings.sideBySideGap ?? 16) / 1000) * minDim);
+
+    let box1: DrawBox;
+    let box2: DrawBox;
+
+    if (isVerticalSplit) {
+      const availH = Math.max(2, frameH - gapPx);
+      const slot1H = availH * splitRatio;
+      const slot2H = availH - slot1H;
+
+      box1 = computeSlotBox(img, frameLeft, frameTop, frameW, slot1H, settings, 'end', true);
+      box2 = computeSlotBox(
+        secondaryImg,
+        frameLeft,
+        frameTop + slot1H + gapPx,
+        frameW,
+        slot2H,
+        settings,
+        'start',
+        true
+      );
+    } else {
+      const availW = Math.max(2, frameW - gapPx);
+      const slot1W = availW * splitRatio;
+      const slot2W = availW - slot1W;
+
+      box1 = computeSlotBox(img, frameLeft, frameTop, slot1W, frameH, settings, 'end', false);
+      box2 = computeSlotBox(
+        secondaryImg,
+        frameLeft + slot1W + gapPx,
+        frameTop,
+        slot2W,
+        frameH,
+        settings,
+        'start',
+        false
+      );
+    }
+
+    // Optically center the combined pair in 'fit' mode when photos have different aspect ratios
+    if (settings.fgFitMode === 'fit') {
+      const combinedLeft = Math.min(box1.x, box2.x);
+      const combinedRight = Math.max(box1.x + box1.w, box2.x + box2.w);
+      const combinedTop = Math.min(box1.y, box2.y);
+      const combinedBottom = Math.max(box1.y + box1.h, box2.y + box2.h);
+
+      const shiftX = centerX - (combinedLeft + combinedRight) / 2;
+      const shiftY = centerY - (combinedTop + combinedBottom) / 2;
+
+      box1 = { ...box1, x: box1.x + shiftX, y: box1.y + shiftY };
+      box2 = { ...box2, x: box2.x + shiftX, y: box2.y + shiftY };
+    }
+
+    drawFramedPhotoBox(ctx, img, box1, settings, minDim, cornerRadius);
+    drawFramedPhotoBox(ctx, secondaryImg, box2, settings, minDim, cornerRadius);
+    ctx.restore();
+    return;
+  }
+
+  // Single photo mode: Rotated dimensions applied before fitting to aspect ratio
+  const isRotated90 = Math.abs((settings.fgRotation || 0) % 180) === 90;
+  const rotatedWidth = isRotated90 ? img.naturalHeight : img.naturalWidth;
+  const rotatedHeight = isRotated90 ? img.naturalWidth : img.naturalHeight;
+
   let baseScale: number;
   if (settings.fgFitMode === 'cover') {
     baseScale = Math.max(targetW / rotatedWidth, targetH / rotatedHeight);
   } else {
-    // 'fit' - contain mode (default "Masuk Sude" core experience)
     baseScale = Math.min(targetW / rotatedWidth, targetH / rotatedHeight);
   }
 
-  // Adjust by user scale slider (e.g. 92% gives elegant breathing room)
   const fgScale = baseScale * (settings.fgScale / 100);
   const fgW = img.naturalWidth * fgScale;
   const fgH = img.naturalHeight * fgScale;
-
-  // Center coordinate + user drag offsets
-  const centerX = targetW / 2 + (settings.fgOffsetX / 100) * targetW;
-  const centerY = targetH / 2 + (settings.fgOffsetY / 100) * targetH;
-
-  // Corner radius scaled to output resolution
-  const minDim = Math.min(targetW, targetH);
-  const cornerRadius = (settings.fgBorderRadius / 1000) * minDim;
 
   // Draw drop shadow behind foreground if enabled
   if (settings.fgShadow && settings.fgShadowOpacity > 0) {
@@ -284,7 +528,6 @@ export function renderImageToCanvas(
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = Math.max(2, shadowOffset);
 
-    // Shadow casting shape
     pathRoundedRect(ctx, -fgW / 2, -fgH / 2, fgW, fgH, cornerRadius);
     ctx.fillStyle = '#000000';
     ctx.fill();
@@ -295,26 +538,21 @@ export function renderImageToCanvas(
   ctx.save();
   ctx.translate(centerX, centerY);
 
-  // Rotation
   if (settings.fgRotation !== 0) {
     ctx.rotate((settings.fgRotation * Math.PI) / 180);
   }
 
-  // Flips
   if (settings.fgFlipH || settings.fgFlipV) {
     ctx.scale(settings.fgFlipH ? -1 : 1, settings.fgFlipV ? -1 : 1);
   }
 
-  // Clip rounded corners if radius > 0
   if (cornerRadius > 0) {
     pathRoundedRect(ctx, -fgW / 2, -fgH / 2, fgW, fgH, cornerRadius);
     ctx.clip();
   }
 
-  // Draw the image
   ctx.drawImage(img, -fgW / 2, -fgH / 2, fgW, fgH);
 
-  // Border outline if enabled
   if (settings.fgBorder && settings.fgBorderWidth > 0) {
     const borderWidth = Math.max(1, (settings.fgBorderWidth / 1000) * minDim);
     pathRoundedRect(ctx, -fgW / 2, -fgH / 2, fgW, fgH, cornerRadius);

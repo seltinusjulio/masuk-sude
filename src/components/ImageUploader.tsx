@@ -6,23 +6,34 @@ import { translations } from '../i18n/translations';
 
 interface ImageUploaderProps {
   onImagesAdded: (images: ImageItem[]) => void;
+  onError?: (message: string) => void;
   isLoadingSample?: boolean;
   t: typeof translations['id'];
 }
 
-export const ImageUploader: React.FC<ImageUploaderProps> = ({ onImagesAdded, t }) => {
+export const ImageUploader: React.FC<ImageUploaderProps> = ({
+  onImagesAdded,
+  onError,
+  t,
+}) => {
   const [isDragging, setIsDragging] = useState(false);
   const [isLoadingSamples, setIsLoadingSamples] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const processFiles = async (files: FileList | File[]) => {
-    const validFiles = Array.from(files).filter((file) =>
-      file.type.startsWith('image/')
-    );
+    const allFiles = Array.from(files);
+    if (allFiles.length === 0) return;
 
-    if (validFiles.length === 0) return;
+    const validFiles = allFiles.filter((file) => file.type.startsWith('image/'));
+    const unsupportedCount = allFiles.length - validFiles.length;
+
+    if (validFiles.length === 0) {
+      onError?.(t.invalidFileTypeError);
+      return;
+    }
 
     const newItems: ImageItem[] = [];
+    let failedCount = 0;
 
     for (const file of validFiles) {
       const previewUrl = URL.createObjectURL(file);
@@ -53,13 +64,20 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onImagesAdded, t }
           naturalHeight: img.naturalHeight,
         });
       } catch (err) {
+        failedCount += 1;
         URL.revokeObjectURL(previewUrl);
         console.error('Failed to load image:', file.name, err);
       }
     }
 
+    const totalSkipped = unsupportedCount + failedCount;
     if (newItems.length > 0) {
       onImagesAdded(newItems);
+      if (totalSkipped > 0) {
+        onError?.(t.partialFilesSkipped(totalSkipped));
+      }
+    } else if (failedCount > 0) {
+      onError?.(t.imageLoadFailedError);
     }
   };
 
@@ -94,7 +112,12 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onImagesAdded, t }
       const samples = await loadDefaultSampleImages();
       if (samples.length > 0) {
         onImagesAdded(samples);
+      } else {
+        onError?.(t.sampleLoadFailed);
       }
+    } catch (err) {
+      console.error('Failed loading sample images:', err);
+      onError?.(t.sampleLoadFailed);
     } finally {
       setIsLoadingSamples(false);
     }

@@ -30,11 +30,20 @@ export type BackgroundMode =
 
 export type FitMode = 'fit' | 'cover';
 
+export type LayoutMode = 'single' | 'sideBySide';
+
+export type SideBySideDirection = 'horizontal' | 'vertical';
+
 export type ExportFormat = 'image/jpeg' | 'image/png' | 'image/webp';
 
 export type ResolutionPreset = 'original' | '1080p' | '2k' | '4k' | 'custom';
 
 export interface EditorSettings {
+  layoutMode: LayoutMode;
+  sideBySideDirection: SideBySideDirection;
+  sideBySideGap: number; // 0 to 60 (scaled to canvas minDim)
+  sideBySideSplit: number; // 30 to 70 (% allocated to first photo)
+
   aspectRatioId: AspectRatioId;
   customWidthRatio: number;
   customHeightRatio: number;

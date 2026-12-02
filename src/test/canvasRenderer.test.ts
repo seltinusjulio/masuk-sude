@@ -34,6 +34,7 @@ function createMockContext() {
     rotate: vi.fn(),
     scale: vi.fn(),
     beginPath: vi.fn(),
+    rect: vi.fn(),
     roundRect: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
@@ -49,6 +50,7 @@ function createMockContext() {
 
   return {
     ctx: ctx as unknown as CanvasRenderingContext2D,
+    drawImageMock: ctx.drawImage,
     getSaveDepth: () => saveDepth,
     getMinDepth: () => minDepth,
     getMaxDepth: () => maxDepth,
@@ -203,5 +205,96 @@ describe('renderImageToCanvas', () => {
 
     expect(() => renderImageToCanvas(canvas, brokenImg, DEFAULT_SETTINGS)).not.toThrow();
     expect(mock.ctx.drawImage).not.toHaveBeenCalled();
+  });
+
+  it('computes combined dimensions in sideBySide original mode', () => {
+    const horizontal = calculateTargetDimensions(
+      1200,
+      1600,
+      {
+        ...DEFAULT_SETTINGS,
+        layoutMode: 'sideBySide',
+        sideBySideDirection: 'horizontal',
+        aspectRatioId: '16:9',
+        exportResolution: 'original',
+      },
+      { width: 1200, height: 1600 }
+    );
+    expect(horizontal.width).toBeGreaterThanOrEqual(2400);
+    expect(Math.round((horizontal.width / horizontal.height) * 100)).toBe(Math.round((16 / 9) * 100));
+
+    const vertical = calculateTargetDimensions(
+      1600,
+      1000,
+      {
+        ...DEFAULT_SETTINGS,
+        layoutMode: 'sideBySide',
+        sideBySideDirection: 'vertical',
+        aspectRatioId: '4:5',
+        exportResolution: 'original',
+      },
+      { width: 1600, height: 1000 }
+    );
+    expect(vertical.height).toBeGreaterThanOrEqual(2000);
+    expect(Math.round((vertical.width / vertical.height) * 100)).toBe(80);
+  });
+
+  it.each(bgModes)(
+    'renders both images with balanced save/restore stack in sideBySide mode for bgMode=%s',
+    (bgMode) => {
+      const mock = createMockContext();
+      const canvas = createMockCanvas(mock.ctx);
+      const primaryImg = createMockImage(1600, 1200);
+      const secondaryImg = createMockImage(1200, 1600);
+
+      const settings: EditorSettings = {
+        ...DEFAULT_SETTINGS,
+        layoutMode: 'sideBySide',
+        sideBySideDirection: 'horizontal',
+        sideBySideGap: 20,
+        sideBySideSplit: 55,
+        bgMode,
+        fgShadow: true,
+        fgBorder: true,
+        fgBorderRadius: 18,
+      };
+
+      renderImageToCanvas(canvas, primaryImg, settings, { width: 1200, height: 900 }, secondaryImg);
+
+      expect(mock.getSaveDepth()).toBe(0);
+      expect(mock.getMinDepth()).toBe(0);
+      const drawnSources = mock.drawImageMock.mock.calls.map((call) => call[0]);
+      expect(drawnSources).toContain(primaryImg);
+      expect(drawnSources).toContain(secondaryImg);
+    }
+  );
+
+  it('supports vertical cover mode in sideBySide without leaking context state', () => {
+    const mock = createMockContext();
+    const canvas = createMockCanvas(mock.ctx);
+    const primaryImg = createMockImage(1600, 900);
+    const secondaryImg = createMockImage(900, 1600);
+
+    renderImageToCanvas(
+      canvas,
+      primaryImg,
+      {
+        ...DEFAULT_SETTINGS,
+        layoutMode: 'sideBySide',
+        sideBySideDirection: 'vertical',
+        fgFitMode: 'cover',
+        fgShadow: true,
+        fgBorder: true,
+        fgBorderRadius: 12,
+      },
+      { width: 1080, height: 1350 },
+      secondaryImg
+    );
+
+    expect(mock.getSaveDepth()).toBe(0);
+    expect(mock.getMinDepth()).toBe(0);
+    const drawnSources = mock.drawImageMock.mock.calls.map((call) => call[0]);
+    expect(drawnSources).toContain(primaryImg);
+    expect(drawnSources).toContain(secondaryImg);
   });
 });

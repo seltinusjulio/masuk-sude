@@ -59,4 +59,38 @@ describe('constants storage validation', () => {
     clearStoredSettings();
     expect(getStoredSettings()).toEqual(DEFAULT_SETTINGS);
   });
+
+  it('validates and clamps side-by-side layout settings from localStorage', () => {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        layoutMode: 'invalid-mode',
+        sideBySideDirection: 'diagonal',
+        sideBySideGap: 250,
+        sideBySideSplit: 10,
+      })
+    );
+
+    const sanitized = getStoredSettings();
+    expect(sanitized.layoutMode).toBe('single');
+    expect(sanitized.sideBySideDirection).toBe('horizontal');
+    expect(sanitized.sideBySideGap).toBe(60);
+    expect(sanitized.sideBySideSplit).toBe(30);
+
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        layoutMode: 'sideBySide',
+        sideBySideDirection: 'vertical',
+        sideBySideGap: 24,
+        sideBySideSplit: 62,
+      })
+    );
+
+    const valid = getStoredSettings();
+    expect(valid.layoutMode).toBe('sideBySide');
+    expect(valid.sideBySideDirection).toBe('vertical');
+    expect(valid.sideBySideGap).toBe(24);
+    expect(valid.sideBySideSplit).toBe(62);
+  });
 });

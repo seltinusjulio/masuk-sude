@@ -94,6 +94,11 @@ export const ASPECT_RATIOS: AspectRatioOption[] = [
 ];
 
 export const DEFAULT_SETTINGS: EditorSettings = {
+  layoutMode: 'single',
+  sideBySideDirection: 'horizontal',
+  sideBySideGap: 16,
+  sideBySideSplit: 50,
+
   aspectRatioId: '4:5',
   customWidthRatio: 4,
   customHeightRatio: 5,
@@ -151,9 +156,23 @@ export function getStoredSettings(): EditorSettings {
       ? parsed.fgRotation
       : DEFAULT_SETTINGS.fgRotation;
 
+    const layoutMode =
+      parsed.layoutMode === 'single' || parsed.layoutMode === 'sideBySide'
+        ? parsed.layoutMode
+        : DEFAULT_SETTINGS.layoutMode;
+
+    const sideBySideDirection =
+      parsed.sideBySideDirection === 'horizontal' || parsed.sideBySideDirection === 'vertical'
+        ? parsed.sideBySideDirection
+        : DEFAULT_SETTINGS.sideBySideDirection;
+
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      layoutMode,
+      sideBySideDirection,
+      sideBySideGap: clampFinite(parsed.sideBySideGap, 0, 60, DEFAULT_SETTINGS.sideBySideGap),
+      sideBySideSplit: clampFinite(parsed.sideBySideSplit, 30, 70, DEFAULT_SETTINGS.sideBySideSplit),
       customWidthRatio: clampFinite(parsed.customWidthRatio, 1, 100, DEFAULT_SETTINGS.customWidthRatio),
       customHeightRatio: clampFinite(parsed.customHeightRatio, 1, 100, DEFAULT_SETTINGS.customHeightRatio),
       blurIntensity: clampFinite(parsed.blurIntensity, 0, 100, DEFAULT_SETTINGS.blurIntensity),

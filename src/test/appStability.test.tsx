@@ -84,4 +84,44 @@ describe('App integration & stability flows', () => {
     });
     expect(revokeSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('activates side-by-side merge mode with two sample photos and supports swapping slots', async () => {
+    const t = translations.id;
+    render(<App />);
+
+    fireEvent.click(screen.getByText('Buka di editor'));
+    await waitFor(() => {
+      expect(screen.getByText(t.layoutSideBySide)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(t.layoutSideBySide));
+
+    await waitFor(() => {
+      expect(screen.getByText(t.sideBySideDirectionHorizontal)).toBeInTheDocument();
+      expect(screen.getByText(t.sideBySideDirectionVertical)).toBeInTheDocument();
+      expect(screen.getByText(`${t.mergedLabel}: coast.jpg + toba.jpg`)).toBeInTheDocument();
+    });
+
+    const swapButtons = screen.getAllByTitle(t.swapPhotos);
+    expect(swapButtons.length).toBeGreaterThan(0);
+    fireEvent.click(swapButtons[0]);
+
+    await waitFor(() => {
+      expect(screen.getByText(`${t.mergedLabel}: toba.jpg + coast.jpg`)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(t.tabExport));
+    expect(await screen.findByText(new RegExp(t.downloadMergedPhoto))).toBeInTheDocument();
+  });
+
+  it('surfaces unexpected global runtime errors as a toast notification', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const t = translations.id;
+    render(<App />);
+
+    window.dispatchEvent(new ErrorEvent('error', { message: 'Synthetic background failure' }));
+
+    expect(await screen.findByText(t.unexpectedAsyncError)).toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
 });

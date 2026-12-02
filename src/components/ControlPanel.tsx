@@ -20,14 +20,25 @@ import {
   Crosshair,
   Aperture,
   Palette,
+  Columns2,
+  Rows2,
+  Square,
+  ArrowLeftRight,
+  Plus,
 } from 'lucide-react';
 import { translations } from '../i18n/translations';
 
 interface ControlPanelProps {
   settings: EditorSettings;
   activeImage: ImageItem | null;
+  secondaryImage?: ImageItem | null;
+  images?: ImageItem[];
   totalImagesCount: number;
   onUpdateSettings: (newSettings: Partial<EditorSettings>) => void;
+  onSelectPrimaryImage?: (id: string) => void;
+  onSelectSecondaryImage?: (id: string) => void;
+  onSwapSideBySide?: () => void;
+  onAddSecondPhoto?: () => void;
   onResetSettings: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -43,8 +54,14 @@ interface ControlPanelProps {
 export const ControlPanel: React.FC<ControlPanelProps> = ({
   settings,
   activeImage,
+  secondaryImage = null,
+  images = [],
   totalImagesCount,
   onUpdateSettings,
+  onSelectPrimaryImage,
+  onSelectSecondaryImage,
+  onSwapSideBySide,
+  onAddSecondPhoto,
   onResetSettings,
   onUndo,
   onRedo,
@@ -57,6 +74,9 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   t,
 }) => {
   const [activeTab, setActiveTab] = useState<'ratio' | 'background' | 'foreground' | 'export'>('ratio');
+  const isSideBySide = settings.layoutMode === 'sideBySide';
+  const isSideBySideReady = Boolean(isSideBySide && activeImage && secondaryImage);
+  const isVerticalSplit = settings.sideBySideDirection === 'vertical';
 
   const getRatioLabel = (id: AspectRatioId) => {
     switch (id) {
@@ -141,9 +161,190 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
       {/* Tab Contents — Whitespace + 1px Hairline Dividers (Zero Nested Cards) */}
       <div className="flex-1 overflow-y-auto max-h-[calc(100vh-270px)] min-h-[340px] p-4 sm:p-5 space-y-5 studio-scroll">
-        {/* ================= TAB 1: ASPECT RATIO ================= */}
+        {/* ================= TAB 1: ASPECT RATIO & LAYOUT ================= */}
         {activeTab === 'ratio' && (
           <div className="space-y-4">
+            {/* Layout Mode Switch: 1 Photo vs 2 Photos Side-by-Side */}
+            <div className="space-y-3 pb-4 border-b border-[#ECEBE7] dark:border-[#22221F]">
+              <div>
+                <h4 className="font-display text-sm font-semibold text-[#141413] dark:text-[#F2F2EE]">
+                  {t.layoutModeTitle}
+                </h4>
+                {isSideBySide && (
+                  <p className="text-xs text-[#6E6E68] dark:text-[#8A8A83] mt-1 leading-relaxed">
+                    {t.sideBySideDesc}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 p-1 rounded-md bg-[#F1F0EC] dark:bg-[#0E0E0D] border border-[#E6E5E0] dark:border-[#242421]">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ layoutMode: 'single' })}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    !isSideBySide
+                      ? 'bg-[#FFFFFF] dark:bg-[#22221E] text-[#141413] dark:text-[#F2F2EE] shadow-xs'
+                      : 'text-[#6E6E68] dark:text-[#8A8A83] hover:text-[#141413] dark:hover:text-[#D5D4CE]'
+                  }`}
+                >
+                  <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>{t.layoutSingle}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ layoutMode: 'sideBySide' })}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    isSideBySide
+                      ? 'bg-[#D44424] dark:bg-[#E55635] text-white shadow-xs'
+                      : 'text-[#6E6E68] dark:text-[#8A8A83] hover:text-[#141413] dark:hover:text-[#D5D4CE]'
+                  }`}
+                >
+                  <Columns2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>{t.layoutSideBySide}</span>
+                </button>
+              </div>
+
+              {isSideBySide && (
+                <div className="space-y-3 pt-1">
+                  {/* Direction: Horizontal vs Vertical */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ sideBySideDirection: 'horizontal' })}
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        !isVerticalSplit
+                          ? 'border-[#141413] dark:border-[#F2F2EE] bg-[#F6F5F2] dark:bg-[#1E1E1B] text-[#141413] dark:text-[#F2F2EE]'
+                          : 'border-[#E6E5E0] dark:border-[#242421] text-[#5C5C57] dark:text-[#9A9A92] hover:border-[#C2C0B8] dark:hover:border-[#3A3A34]'
+                      }`}
+                    >
+                      <Columns2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>{t.sideBySideDirectionHorizontal}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ sideBySideDirection: 'vertical' })}
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        isVerticalSplit
+                          ? 'border-[#141413] dark:border-[#F2F2EE] bg-[#F6F5F2] dark:bg-[#1E1E1B] text-[#141413] dark:text-[#F2F2EE]'
+                          : 'border-[#E6E5E0] dark:border-[#242421] text-[#5C5C57] dark:text-[#9A9A92] hover:border-[#C2C0B8] dark:hover:border-[#3A3A34]'
+                      }`}
+                    >
+                      <Rows2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>{t.sideBySideDirectionVertical}</span>
+                    </button>
+                  </div>
+
+                  {/* Slot Photo Pickers or Add Second Photo CTA */}
+                  {images.length < 2 ? (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[11px] text-[#6E6E68] dark:text-[#8A8A83] leading-relaxed">
+                        {t.needSecondPhotoHint}
+                      </p>
+                      {onAddSecondPhoto && (
+                        <button
+                          type="button"
+                          onClick={onAddSecondPhoto}
+                          className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-md bg-[#141413] dark:bg-[#F2F2EE] text-[#F6F5F2] dark:text-[#141413] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                          <span>{t.addSecondPhoto}</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1 min-w-0">
+                          <span className="block text-[11px] font-medium text-[#5C5C57] dark:text-[#A3A39B]">
+                            {isVerticalSplit ? t.slotTop : t.slotLeft}
+                          </span>
+                          <select
+                            value={activeImage?.id || ''}
+                            onChange={(e) => onSelectPrimaryImage?.(e.target.value)}
+                            className="w-full rounded-md border border-[#DEDCD6] dark:border-[#2E2E2A] bg-[#F6F5F2] dark:bg-[#0E0E0D] px-2 py-1.5 text-xs text-[#141413] dark:text-[#F2F2EE] focus:border-[#D44424] focus:outline-hidden truncate"
+                          >
+                            {images.map((item, idx) => (
+                              <option key={item.id} value={item.id}>
+                                {String(idx + 1).padStart(2, '0')} · {item.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="space-y-1 min-w-0">
+                          <span className="block text-[11px] font-medium text-[#5C5C57] dark:text-[#A3A39B]">
+                            {isVerticalSplit ? t.slotBottom : t.slotRight}
+                          </span>
+                          <select
+                            value={secondaryImage?.id || ''}
+                            onChange={(e) => onSelectSecondaryImage?.(e.target.value)}
+                            className="w-full rounded-md border border-[#DEDCD6] dark:border-[#2E2E2A] bg-[#F6F5F2] dark:bg-[#0E0E0D] px-2 py-1.5 text-xs text-[#141413] dark:text-[#F2F2EE] focus:border-[#D44424] focus:outline-hidden truncate"
+                          >
+                            {images.map((item, idx) => (
+                              <option key={item.id} value={item.id}>
+                                {String(idx + 1).padStart(2, '0')} · {item.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      {onSwapSideBySide && (
+                        <button
+                          type="button"
+                          onClick={onSwapSideBySide}
+                          className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md border border-[#DEDCD6] dark:border-[#2B2B27] hover:bg-[#F6F5F2] dark:hover:bg-[#1E1E1B] text-[#141413] dark:text-[#F2F2EE] text-xs font-medium transition-colors cursor-pointer"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5 text-[#D44424] dark:text-[#E55635]" />
+                          <span>{t.swapPhotos}</span>
+                        </button>
+                      )}
+
+                      {/* Gap Slider */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-[#5C5C57] dark:text-[#A3A39B]">{t.sideBySideGap}</span>
+                          <span className="font-mono tabular-nums text-[#141413] dark:text-[#F2F2EE]">
+                            {settings.sideBySideGap} px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="60"
+                          value={settings.sideBySideGap}
+                          onChange={(e) =>
+                            onUpdateSettings({ sideBySideGap: Number(e.target.value) })
+                          }
+                          className="studio-slider"
+                        />
+                      </div>
+
+                      {/* Split Ratio Slider */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="text-[#5C5C57] dark:text-[#A3A39B]">{t.sideBySideSplit}</span>
+                          <span className="font-mono tabular-nums text-[#141413] dark:text-[#F2F2EE]">
+                            {settings.sideBySideSplit}% / {100 - settings.sideBySideSplit}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="30"
+                          max="70"
+                          value={settings.sideBySideSplit}
+                          onChange={(e) =>
+                            onUpdateSettings({ sideBySideSplit: Number(e.target.value) })
+                          }
+                          className="studio-slider"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div>
               <h4 className="font-display text-sm font-semibold text-[#141413] dark:text-[#F2F2EE]">
                 {t.ratioSectionTitle}
@@ -859,7 +1060,8 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               >
                 <Download className="w-3.5 h-3.5" strokeWidth={2} />
                 <span>
-                  {t.downloadThisPhoto} ({settings.exportFormat.replace('image/', '').toUpperCase()})
+                  {isSideBySideReady ? t.downloadMergedPhoto : t.downloadThisPhoto} (
+                  {settings.exportFormat.replace('image/', '').toUpperCase()})
                 </span>
               </button>
 
@@ -902,7 +1104,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       {/* Quick Export Bar */}
       <div className="border-t border-[#DEDCD6] dark:border-[#242421] bg-[#F6F5F2] dark:bg-[#10100F] px-4 py-3 flex items-center justify-between gap-3">
         <span className="text-xs text-[#5C5C57] dark:text-[#A3A39B] truncate">
-          {activeImage ? activeImage.name : t.noPhotosYet}
+          {isSideBySideReady && activeImage && secondaryImage
+            ? `${t.mergedLabel}: ${activeImage.name} + ${secondaryImage.name}`
+            : activeImage
+              ? activeImage.name
+              : t.noPhotosYet}
         </span>
 
         <button
