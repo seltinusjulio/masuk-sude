@@ -7,7 +7,6 @@
   "include-v-in-tag": true,
   "pull-request-title-pattern": "chore(release): rilis v${version}",
   "pull-request-header": ":rocket: Rilis otomatis Masuk Sude",
-  "changelog-path": "CHANGELOG.md",
   "changelog-sections": [
     { "type": "feat", "section": "Fitur Baru", "hidden": false },
     { "type": "fix", "section": "Perbaikan", "hidden": false },
@@ -24,6 +23,7 @@
   "packages": {
     ".": {
       "package-name": "masuk-sude",
+      "changelog-path": "CHANGELOG.md",
       "extra-files": [
         {
           "type": "json",

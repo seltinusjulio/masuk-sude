@@ -26,6 +26,7 @@ export default defineConfig(() => {
         ? [
             VitePWA({
               registerType: 'autoUpdate',
+              injectRegister: false,
               includeAssets: [
                 'icon.svg',
                 'apple-touch-icon.png',
@@ -68,8 +69,7 @@ export default defineConfig(() => {
                 globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,jpg,jpeg,webp}'],
               },
               devOptions: {
-                enabled: true,
-                type: 'module',
+                enabled: false,
               },
             }),
           ]

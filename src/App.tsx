@@ -99,6 +99,15 @@ export default function App() {
 
   useEffect(() => {
     const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reasonMessage =
+        event.reason instanceof Error
+          ? event.reason.message
+          : typeof event.reason === 'string'
+            ? event.reason
+            : '';
+      if (reasonMessage.includes('ServiceWorker') || reasonMessage.includes('dev-sw.js')) {
+        return;
+      }
       console.error('Unhandled promise rejection:', event.reason);
       showToast(t.unexpectedAsyncError, 'error');
     };

@@ -34,6 +34,13 @@ jobs:
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Ensure Cargo.lock exists for caching
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "src-tauri/Cargo.lock")) {
+            cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+          }
+
       - name: Cache Rust dependencies
         uses: swatinem/rust-cache@v2
         with:
@@ -51,8 +58,12 @@ jobs:
       - name: Run typecheck, static lint, and tests
         run: npm run check
 
-      - name: Generate Windows icons
-        run: npx tauri icon public/pwa-512x512.png
+      - name: Ensure Windows icons exist
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "src-tauri/icons/icon.ico")) {
+            npx tauri icon public/pwa-512x512.png
+          }
 
       - name: Build production portable executable (no installer)
         env:

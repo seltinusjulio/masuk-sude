@@ -20,6 +20,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -58,6 +59,13 @@ jobs:
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure Cargo.lock exists for caching
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "src-tauri/Cargo.lock")) {
+            cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+          }
 
       - name: Cache Rust dependencies
         uses: swatinem/rust-cache@v2
@@ -113,8 +121,12 @@ jobs:
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Membangun rilis Windows Portabel untuk: $tag"
 
-      - name: Generate Windows icons
-        run: npx tauri icon public/pwa-512x512.png
+      - name: Ensure Windows icons exist
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "src-tauri/icons/icon.ico")) {
+            npx tauri icon public/pwa-512x512.png
+          }
 
       - name: Build portable Windows executable (no installer)
         env:
