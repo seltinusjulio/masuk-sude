@@ -46,28 +46,37 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header className="border-b border-[#E2E1DC] dark:border-[#242421] bg-[#F6F5F2]/95 dark:bg-[#0E0E0D]/95 sticky top-0 z-40 transition-colors duration-150">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-6">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Clean single-line brand wordmark (no taglines or pills) */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <LogoMark size={28} />
-            <span className="font-display text-[17px] font-semibold tracking-tight text-[#141413] dark:text-[#F2F2EE] whitespace-nowrap shrink-0">
+            <span className="font-display text-[16px] sm:text-[17px] font-semibold tracking-tight text-[#141413] dark:text-[#F2F2EE] whitespace-nowrap shrink-0">
               {t.appTitle}
             </span>
           </div>
 
           {/* Zone 2: Clean typographic navigation & studio preferences */}
-          <nav className="flex items-center gap-4 sm:gap-6">
+          <nav className="flex items-center gap-2 sm:gap-6">
             <button
               type="button"
               onClick={() => setShowPrivacyModal(true)}
-              className="text-xs font-medium text-[#5C5C57] dark:text-[#A3A39B] hover:text-[#141413] dark:hover:text-[#F2F2EE] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className={`${
+                hasImages ? 'hidden md:inline-flex' : 'hidden sm:inline-flex'
+              } text-xs font-medium text-[#5C5C57] dark:text-[#A3A39B] hover:text-[#141413] dark:hover:text-[#F2F2EE] transition-colors cursor-pointer whitespace-nowrap shrink-0`}
             >
               {language === 'en' ? 'Privacy & Method' : 'Privasi & Cara Kerja'}
             </button>
 
-            <span className="hidden sm:inline text-[#D6D5CE] dark:text-[#2E2E2A]" aria-hidden="true">/</span>
+            <span
+              className={`${
+                hasImages ? 'hidden md:inline' : 'hidden sm:inline'
+              } text-[#D6D5CE] dark:text-[#2E2E2A]`}
+              aria-hidden="true"
+            >
+              /
+            </span>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 sm:gap-1">
               <LanguageToggle language={language} onToggle={onToggleLanguage} />
               <ThemeToggle
                 theme={theme}
@@ -79,14 +88,14 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           {/* Zone 3: Contextual Primary / Session Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <PWAInstallButton t={t} />
 
             {hasImages ? (
               <button
                 type="button"
                 onClick={onReset}
-                className="h-8 px-3 rounded-md border border-[#DEDCD6] dark:border-[#2B2B27] text-xs font-medium text-[#5C5C57] dark:text-[#A3A39B] hover:text-[#C83E1D] dark:hover:text-[#E55635] hover:border-[#C83E1D]/40 dark:hover:border-[#E55635]/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="h-8 px-2.5 sm:px-3 rounded-md border border-[#DEDCD6] dark:border-[#2B2B27] text-xs font-medium text-[#5C5C57] dark:text-[#A3A39B] hover:text-[#C83E1D] dark:hover:text-[#E55635] hover:border-[#C83E1D]/40 dark:hover:border-[#E55635]/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 {t.clearAll}
               </button>

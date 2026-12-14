@@ -178,6 +178,114 @@ interface DrawBox {
   drawH: number;
 }
 
+/**
+ * Detects whether the current CanvasRenderingContext2D supports CSS filter strings (e.g. blur).
+ * Older WebKit / iOS Safari versions ignore or omit `ctx.filter`.
+ */
+export function supportsCanvasFilter(ctx: CanvasRenderingContext2D): boolean {
+  if (!ctx || !('filter' in ctx) || typeof ctx.filter !== 'string') {
+    return false;
+  }
+  const previous = ctx.filter;
+  try {
+    ctx.filter = 'blur(1px)';
+    const supported = ctx.filter !== 'none' && ctx.filter.includes('blur');
+    ctx.filter = previous || 'none';
+    return supported;
+  } catch {
+    return false;
+  }
+}
+
+function drawFallbackBlurredRegion(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  regionX: number,
+  regionY: number,
+  regionW: number,
+  regionH: number,
+  bgW: number,
+  bgH: number,
+  settings: EditorSettings,
+  effectiveBlur: number
+): boolean {
+  if (typeof document === 'undefined' || regionW <= 0 || regionH <= 0) {
+    return false;
+  }
+
+  let smallCanvas: HTMLCanvasElement | null = null;
+  let softCanvas: HTMLCanvasElement | null = null;
+
+  try {
+    const downscale = Math.max(0.035, Math.min(0.45, 1 / (1 + effectiveBlur * 0.16)));
+    const smallW = Math.max(12, Math.round(regionW * downscale));
+    const smallH = Math.max(12, Math.round(regionH * downscale));
+
+    smallCanvas = document.createElement('canvas');
+    smallCanvas.width = smallW;
+    smallCanvas.height = smallH;
+    const smallCtx = smallCanvas.getContext('2d', { alpha: true });
+    if (!smallCtx) return false;
+
+    smallCtx.imageSmoothingEnabled = true;
+    smallCtx.imageSmoothingQuality = 'high';
+    smallCtx.save();
+    smallCtx.translate(smallW / 2, smallH / 2);
+    if (settings.fgRotation !== 0) {
+      smallCtx.rotate((settings.fgRotation * Math.PI) / 180);
+    }
+    if (settings.fgFlipH || settings.fgFlipV) {
+      smallCtx.scale(settings.fgFlipH ? -1 : 1, settings.fgFlipV ? -1 : 1);
+    }
+    const drawW = bgW * (smallW / regionW);
+    const drawH = bgH * (smallH / regionH);
+    smallCtx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+    smallCtx.restore();
+
+    // Soften pixelated downscale edges with a lightweight 4-tap offset blend pass
+    softCanvas = document.createElement('canvas');
+    softCanvas.width = smallW;
+    softCanvas.height = smallH;
+    const softCtx = softCanvas.getContext('2d', { alpha: true });
+
+    let sourceForUpscale: HTMLCanvasElement = smallCanvas;
+    if (softCtx) {
+      softCtx.imageSmoothingEnabled = true;
+      softCtx.imageSmoothingQuality = 'high';
+      softCtx.drawImage(smallCanvas, 0, 0);
+      softCtx.globalAlpha = 0.35;
+      const offset = Math.max(1, Math.min(3, effectiveBlur * 0.04));
+      softCtx.drawImage(smallCanvas, -offset, 0);
+      softCtx.drawImage(smallCanvas, offset, 0);
+      softCtx.drawImage(smallCanvas, 0, -offset);
+      softCtx.drawImage(smallCanvas, 0, offset);
+      softCtx.globalAlpha = 1;
+      sourceForUpscale = softCanvas;
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(regionX, regionY, regionW, regionH);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sourceForUpscale, regionX, regionY, regionW, regionH);
+    ctx.restore();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (smallCanvas) {
+      smallCanvas.width = 0;
+      smallCanvas.height = 0;
+    }
+    if (softCanvas) {
+      softCanvas.width = 0;
+      softCanvas.height = 0;
+    }
+  }
+}
+
 function drawBlurredRegion(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -197,6 +305,24 @@ function drawBlurredRegion(
   const overscan = Math.max(effectiveBlur * 2.5, 40);
   const bgW = img.naturalWidth * coverScale + overscan * 2;
   const bgH = img.naturalHeight * coverScale + overscan * 2;
+
+  if (effectiveBlur > 0 && !supportsCanvasFilter(ctx)) {
+    const renderedFallback = drawFallbackBlurredRegion(
+      ctx,
+      img,
+      regionX,
+      regionY,
+      regionW,
+      regionH,
+      bgW,
+      bgH,
+      settings,
+      effectiveBlur
+    );
+    if (renderedFallback) {
+      return;
+    }
+  }
 
   ctx.save();
   ctx.beginPath();

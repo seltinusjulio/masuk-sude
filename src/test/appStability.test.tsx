@@ -9,6 +9,15 @@ vi.mock('../utils/canvasRenderer', async (importOriginal) => {
   return {
     ...actual,
     renderImageToCanvas: vi.fn(),
+    canvasToBlob: vi.fn(async () => new Blob(['rendered'], { type: 'image/jpeg' })),
+  };
+});
+
+vi.mock('../utils/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/platform')>();
+  return {
+    ...actual,
+    saveBlobToDevice: vi.fn(async () => 'saved' as const),
   };
 });
 
@@ -123,5 +132,27 @@ describe('App integration & stability flows', () => {
 
     expect(await screen.findByText(t.unexpectedAsyncError)).toBeInTheDocument();
     consoleErrorSpy.mockRestore();
+  });
+
+  it('exports multiple photos via lazy-loaded JSZip batch archive', async () => {
+    const t = translations.id;
+    const { saveBlobToDevice } = await import('../utils/platform');
+    render(<App />);
+
+    fireEvent.click(screen.getByText('Buka di editor'));
+    await waitFor(() => {
+      expect(screen.getByText(t.tabExport)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText(t.tabExport));
+    const batchButton = await screen.findByRole('button', { name: /Unduh Semua/i });
+    fireEvent.click(batchButton);
+
+    await waitFor(() => {
+      expect(saveBlobToDevice).toHaveBeenCalledWith(
+        expect.any(Blob),
+        expect.stringMatching(/^masuk_sude_batch_.*\.zip$/)
+      );
+    });
   });
 });

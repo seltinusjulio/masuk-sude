@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import JSZip from 'jszip';
 import { ImageItem } from './types';
 import { useSettingsHistory } from './hooks/useSettingsHistory';
 import { useTheme } from './hooks/useTheme';
@@ -404,8 +403,14 @@ export default function App() {
   const handleExportBatchZip = async () => {
     if (images.length === 0 || isExporting) return;
 
+    const yieldToMainThread = () =>
+      new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+
     try {
       setIsExporting(true);
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const ext = settings.exportFormat === 'image/png' ? 'png' : settings.exportFormat === 'image/webp' ? 'webp' : 'jpg';
       const ratioName = settings.aspectRatioId.replace(':', '-');
@@ -420,6 +425,7 @@ export default function App() {
       for (let i = 0; i < images.length; i++) {
         const item = images[i];
         setExportProgressText(t.renderingBatchProgress(i + 1, images.length, item.name));
+        await yieldToMainThread();
 
         let canvas: HTMLCanvasElement | null = null;
         try {
@@ -456,6 +462,7 @@ export default function App() {
       }
 
       setExportProgressText(t.compressingZip);
+      await yieldToMainThread();
       const zipBlob = await zip.generateAsync({ type: 'blob' });
 
       const result = await saveBlobToDevice(zipBlob, `masuk_sude_batch_${ratioName}.zip`);

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { calculateTargetDimensions, renderImageToCanvas } from '../utils/canvasRenderer';
+import {
+  calculateTargetDimensions,
+  renderImageToCanvas,
+  supportsCanvasFilter,
+} from '../utils/canvasRenderer';
 import { DEFAULT_SETTINGS } from '../utils/constants';
 import type { BackgroundMode, EditorSettings } from '../types';
 
@@ -296,5 +300,62 @@ describe('renderImageToCanvas', () => {
     const drawnSources = mock.drawImageMock.mock.calls.map((call) => call[0]);
     expect(drawnSources).toContain(primaryImg);
     expect(drawnSources).toContain(secondaryImg);
+  });
+
+  it('detects CanvasRenderingContext2D filter support accurately', () => {
+    const supportedMock = createMockContext();
+    expect(supportsCanvasFilter(supportedMock.ctx)).toBe(true);
+
+    const unsupportedCtx = { ...createMockContext().ctx };
+    Object.defineProperty(unsupportedCtx, 'filter', {
+      get: () => 'none',
+      set: () => {},
+      configurable: true,
+    });
+    expect(supportsCanvasFilter(unsupportedCtx as CanvasRenderingContext2D)).toBe(false);
+  });
+
+  it('falls back cleanly to offscreen downscale blur when ctx.filter is unsupported', () => {
+    const mainMock = createMockContext();
+    Object.defineProperty(mainMock.ctx, 'filter', {
+      get: () => 'none',
+      set: () => {},
+      configurable: true,
+    });
+    const canvas = createMockCanvas(mainMock.ctx);
+    const img = createMockImage(1600, 1200);
+
+    const offscreenCtx = createMockContext();
+    const originalCreateElement = document.createElement.bind(document);
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation(((tagName: string) => {
+      const el = originalCreateElement(tagName);
+      if (tagName.toLowerCase() === 'canvas') {
+        vi.spyOn(el as HTMLCanvasElement, 'getContext').mockReturnValue(offscreenCtx.ctx);
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    try {
+      renderImageToCanvas(
+        canvas,
+        img,
+        {
+          ...DEFAULT_SETTINGS,
+          bgMode: 'blur',
+          blurIntensity: 40,
+          fgRotation: 90,
+        },
+        { width: 1080, height: 1350 }
+      );
+
+      expect(mainMock.getSaveDepth()).toBe(0);
+      expect(mainMock.getMinDepth()).toBe(0);
+      expect(offscreenCtx.getSaveDepth()).toBe(0);
+      // Offscreen blur canvas draws source image and blends onto main canvas
+      expect(offscreenCtx.drawImageMock).toHaveBeenCalled();
+      expect(mainMock.drawImageMock).toHaveBeenCalled();
+    } finally {
+      createSpy.mockRestore();
+    }
   });
 });
